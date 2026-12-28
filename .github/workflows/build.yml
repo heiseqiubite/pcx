@@ -1,0 +1,56 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential binutils python3 libc6-dev
+
+      - name: Build
+        run: |
+          sh build.sh
+          file pcx
+          ls -l pcx hook.bin revshell.bin stub.bin
+          sha256sum pcx | tee pcx.sha256
+
+      - name: Smoke test
+        run: |
+          ./pcx 2>&1 | grep -E "pcx (inject|listen|k8s)"
+          ./pcx probe --libc /lib/x86_64-linux-gnu/libc.so.6 2>&1 | grep -E "read|cave|dry-run" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pcx-linux-amd64
+          path: |
+            pcx
+            pcx.sha256
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pcx-linux-amd64
+      - name: Rename
+        run: mv pcx pcx-linux-amd64 && sed -i 's/ pcx$/ pcx-linux-amd64/' pcx.sha256 && mv pcx.sha256 SHA256SUMS
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            pcx-linux-amd64
+            SHA256SUMS
